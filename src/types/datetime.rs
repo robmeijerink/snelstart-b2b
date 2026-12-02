@@ -1,42 +1,41 @@
-use chrono::{DateTime as ChronoDateTime, NaiveDate, NaiveDateTime};
+use jiff::civil;
+use jiff::tz::TimeZone;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::ValidationError;
 
-const FORMAT: &str = "%Y-%m-%dT%H:%M:%S%.f";
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct DateTime(NaiveDateTime);
+pub struct DateTime(civil::DateTime);
 
 impl DateTime {
-    pub fn new(value: NaiveDateTime) -> Self {
+    pub fn new(value: civil::DateTime) -> Self {
         Self(value)
     }
 
-    pub fn value(self) -> NaiveDateTime {
+    pub fn value(self) -> civil::DateTime {
         self.0
     }
 
-    pub fn date(self) -> NaiveDate {
+    pub fn date(self) -> civil::Date {
         self.0.date()
     }
 }
 
-impl From<NaiveDateTime> for DateTime {
-    fn from(value: NaiveDateTime) -> Self {
+impl From<civil::DateTime> for DateTime {
+    fn from(value: civil::DateTime) -> Self {
         Self(value)
     }
 }
 
-impl From<NaiveDate> for DateTime {
-    fn from(value: NaiveDate) -> Self {
-        Self(value.and_time(chrono::NaiveTime::MIN))
+impl From<civil::Date> for DateTime {
+    fn from(value: civil::Date) -> Self {
+        Self(value.to_datetime(civil::Time::midnight()))
     }
 }
 
 impl std::fmt::Display for DateTime {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.0.format(FORMAT))
+        write!(f, "{}", self.0)
     }
 }
 
@@ -50,14 +49,11 @@ impl std::str::FromStr for DateTime {
     type Err = ValidationError;
 
     fn from_str(raw: &str) -> Result<Self, Self::Err> {
-        if let Ok(naive) = NaiveDateTime::parse_from_str(raw, FORMAT) {
-            return Ok(Self(naive));
+        if let Ok(value) = raw.parse::<civil::DateTime>() {
+            return Ok(Self(value));
         }
-        if let Ok(date) = NaiveDate::parse_from_str(raw, "%Y-%m-%d") {
-            return Ok(date.into());
-        }
-        ChronoDateTime::parse_from_rfc3339(raw)
-            .map(|dt| Self(dt.naive_local()))
+        raw.parse::<jiff::Timestamp>()
+            .map(|at| Self(TimeZone::UTC.to_datetime(at)))
             .map_err(|_| ValidationError::new("date-time", "unrecognized format"))
     }
 }
@@ -81,7 +77,7 @@ mod tests {
     #[test]
     fn reads_the_format_snelstart_documents() {
         let t = parse("2018-08-07T06:24:48.12").unwrap();
-        assert_eq!(t.to_string(), "2018-08-07T06:24:48.120");
+        assert_eq!(t.to_string(), "2018-08-07T06:24:48.12");
     }
 
     #[test]
@@ -100,6 +96,14 @@ mod tests {
     fn offsets_are_dropped_not_converted() {
         assert_eq!(
             parse("2018-08-07T06:24:48+02:00").unwrap().to_string(),
+            "2018-08-07T06:24:48"
+        );
+    }
+
+    #[test]
+    fn a_utc_marker_keeps_the_utc_wall_clock() {
+        assert_eq!(
+            parse("2018-08-07T06:24:48Z").unwrap().to_string(),
             "2018-08-07T06:24:48"
         );
     }

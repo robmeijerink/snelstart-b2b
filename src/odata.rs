@@ -1,6 +1,6 @@
 use std::fmt;
 
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use jiff::civil::{self, Date};
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
@@ -75,14 +75,14 @@ pub enum Literal {
     Bool(bool),
     Number(Decimal),
     Guid(Uuid),
-    Date(NaiveDate),
+    Date(Date),
     DateTime(DateTime),
     Null,
 }
 
-fn write_datetime(f: &mut fmt::Formatter<'_>, value: NaiveDateTime) -> fmt::Result {
-    write!(f, "datetime'{}", value.format("%Y-%m-%dT%H:%M:%S"))?;
-    let ticks = value.and_utc().timestamp_subsec_nanos() % 1_000_000_000 / 100;
+fn write_datetime(f: &mut fmt::Formatter<'_>, value: civil::DateTime) -> fmt::Result {
+    write!(f, "datetime'{}", value.strftime("%Y-%m-%dT%H:%M:%S"))?;
+    let ticks = value.subsec_nanosecond() / 100;
     if ticks > 0 {
         let digits = format!("{ticks:07}");
         write!(f, ".{}", digits.trim_end_matches('0'))?;
@@ -97,7 +97,7 @@ impl fmt::Display for Literal {
             Literal::Bool(b) => write!(f, "{b}"),
             Literal::Number(n) => write!(f, "{n}"),
             Literal::Guid(id) => write!(f, "guid'{id}'"),
-            Literal::Date(date) => write_datetime(f, date.and_time(NaiveTime::MIN)),
+            Literal::Date(date) => write_datetime(f, date.to_datetime(civil::Time::midnight())),
             Literal::DateTime(value) => write_datetime(f, value.value()),
             Literal::Null => f.write_str("null"),
         }
@@ -140,8 +140,8 @@ impl<T> From<Id<T>> for Literal {
     }
 }
 
-impl From<NaiveDate> for Literal {
-    fn from(v: NaiveDate) -> Self {
+impl From<Date> for Literal {
+    fn from(v: Date) -> Self {
         Literal::Date(v)
     }
 }
@@ -152,8 +152,8 @@ impl From<DateTime> for Literal {
     }
 }
 
-impl From<NaiveDateTime> for Literal {
-    fn from(v: NaiveDateTime) -> Self {
+impl From<civil::DateTime> for Literal {
+    fn from(v: civil::DateTime) -> Self {
         Literal::DateTime(v.into())
     }
 }
@@ -458,7 +458,7 @@ mod tests {
             Filter::eq("Artikel/Id", id).unwrap().to_string(),
             "Artikel/Id eq guid'3f2504e0-4f89-41d3-9a0c-0305e82c3301'"
         );
-        let date = NaiveDate::from_ymd_opt(2024, 3, 5).unwrap();
+        let date = civil::date(2024, 3, 5);
         assert_eq!(
             Filter::compare("Datum", Op::Ge, date).unwrap().to_string(),
             "Datum ge datetime'2024-03-05T00:00:00'"
@@ -470,10 +470,7 @@ mod tests {
                 .to_string(),
             "ModifiedOn gt datetime'2026-07-16T23:59:59.999'"
         );
-        let precise = NaiveDate::from_ymd_opt(2026, 7, 16)
-            .unwrap()
-            .and_hms_nano_opt(8, 5, 9, 123_456_789)
-            .unwrap();
+        let precise = civil::date(2026, 7, 16).at(8, 5, 9, 123_456_789);
         assert_eq!(
             Literal::from(precise).to_string(),
             "datetime'2026-07-16T08:05:09.1234567'"
