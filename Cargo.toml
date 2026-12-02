@@ -1,6 +1,6 @@
 [package]
 name = "snelstart-b2b"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Unofficial async client for the SnelStart B2B API v2"

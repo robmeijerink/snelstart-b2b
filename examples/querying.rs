@@ -17,10 +17,10 @@ async fn main() -> snelstart_b2b::Result<()> {
 
     let open_invoices = Query::new()
         .filter(
-            Filter::compare("openstaandSaldo", Op::Gt, 0)?
-                .and(Filter::contains("factuurnummer", "2024")?),
+            Filter::compare("OpenstaandSaldo", Op::Gt, 0)?
+                .and(Filter::contains("Factuurnummer", "2024")?),
         )
-        .order_by("factuurdatum", Direction::Desc)?
+        .order_by("Factuurdatum", Direction::Desc)?
         .top(Top::new(50)?);
     for invoice in client.verkoopfacturen().list(&open_invoices).await? {
         println!("{:?} {:?}", invoice.factuurnummer, invoice.openstaand_saldo);

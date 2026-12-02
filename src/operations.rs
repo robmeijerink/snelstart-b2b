@@ -162,6 +162,7 @@ impl Client {
         &self,
         attachment: &Attachment,
     ) -> Result<CreateFromAttachment> {
+        attachment.validate()?;
         self.post("inkoopboekingen/CreateFromAttachment", attachment)
             .await
     }

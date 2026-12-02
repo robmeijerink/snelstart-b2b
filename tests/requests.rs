@@ -121,9 +121,9 @@ async fn odata_options_are_percent_encoded() {
         .and(path("/v2/relaties"))
         .and(query_param(
             "$filter",
-            "naam eq 'O''Brien' and nonactief eq false",
+            "Naam eq 'O''Brien' and Nonactief eq false",
         ))
-        .and(query_param("$orderby", "naam desc"))
+        .and(query_param("$orderby", "Naam desc"))
         .and(query_param("$top", "25"))
         .and(query_param("$skip", "50"))
         .respond_with(json(200, serde_json::json!([])))
@@ -133,11 +133,11 @@ async fn odata_options_are_percent_encoded() {
 
     let query = Query::new()
         .filter(
-            Filter::eq("naam", "O'Brien")
+            Filter::eq("Naam", "O'Brien")
                 .unwrap()
-                .and(Filter::eq("nonactief", false).unwrap()),
+                .and(Filter::eq("Nonactief", false).unwrap()),
         )
-        .order_by("naam", Direction::Desc)
+        .order_by("Naam", Direction::Desc)
         .unwrap()
         .top(Top::new(25).unwrap())
         .skip(50);
@@ -153,7 +153,7 @@ async fn odata_options_are_percent_encoded() {
         .unwrap()
         .to_owned();
     assert!(
-        raw.contains("%24filter=naam%20eq%20%27O%27%27Brien%27%20and%20nonactief%20eq%20false"),
+        raw.contains("%24filter=Naam%20eq%20%27O%27%27Brien%27%20and%20Nonactief%20eq%20false"),
         "{raw}"
     );
     assert!(!raw.contains('+'));
@@ -336,4 +336,39 @@ async fn a_connection_failure_shows_no_keys() {
     assert!(matches!(err, Error::Transport(_)));
     let shown = format!("{err} {err:?}");
     assert!(!shown.contains(CLIENT_KEY) && !shown.contains(SUBSCRIPTION_KEY));
+}
+
+#[tokio::test]
+async fn an_attachment_over_the_limit_is_not_sent() {
+    use snelstart_b2b::models::inkoopboekingen::{Attachment, MAX_ATTACHMENT_SIZE};
+    use snelstart_b2b::types::Bytes;
+
+    let (server, client) = setup().await;
+    mount_token(&server, "tok").await;
+    Mock::given(method("POST"))
+        .and(path("/v2/inkoopboekingen/CreateFromAttachment"))
+        .respond_with(json(200, serde_json::json!({ "instanceId": "abc" })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let at_limit = Attachment {
+        file_name: Some("factuur.pdf".into()),
+        content: Some(Bytes::new(vec![0; MAX_ATTACHMENT_SIZE])),
+    };
+    let started = client
+        .create_inkoopboeking_from_attachment(&at_limit)
+        .await
+        .unwrap();
+    assert_eq!(started.instance_id.as_deref(), Some("abc"));
+
+    let too_large = Attachment {
+        file_name: Some("factuur.pdf".into()),
+        content: Some(Bytes::new(vec![0; MAX_ATTACHMENT_SIZE + 1])),
+    };
+    let err = client
+        .create_inkoopboeking_from_attachment(&too_large)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, Error::Validation(_)), "{err}");
 }

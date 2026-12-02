@@ -444,12 +444,12 @@ mod tests {
         let url = client
             .url(
                 "relaties",
-                vec![("$top", "10".into()), ("$filter", "naam eq 'a b'".into())],
+                vec![("$top", "10".into()), ("$filter", "Naam eq 'a b'".into())],
             )
             .unwrap();
         assert_eq!(
             url.query(),
-            Some("%24top=10&%24filter=naam%20eq%20%27a%20b%27")
+            Some("%24top=10&%24filter=Naam%20eq%20%27a%20b%27")
         );
     }
 

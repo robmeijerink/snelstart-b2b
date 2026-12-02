@@ -8,7 +8,7 @@ It covers every collection of the API (relaties, artikelen, verkooporders, boeki
 
 ```toml
 [dependencies]
-snelstart-b2b = "0.1"
+snelstart-b2b = "0.2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 futures-util = "0.3"
 ```
@@ -137,21 +137,23 @@ A collection only has the calls SnelStart documents for it:
 
 `Query` takes `$filter`, `$orderby`, `$top` and `$skip`. Field names and values are checked when you build the filter, strings are quoted and escaped, and `Top` is limited to the 500 rows SnelStart returns per call.
 
+SnelStart matches property names in a filter case-sensitively and in UpperCamelCase, while responses use lowerCamelCase: the response has `openstaandSaldo`, the filter needs `OpenstaandSaldo`. `Field` therefore refuses a name that does not start with a capital.
+
 ```rust
 use snelstart_b2b::odata::{Direction, Filter, Op, Top};
 
 let query = Query::new()
     .filter(
-        Filter::compare("openstaandSaldo", Op::Gt, 0)?
-            .and(Filter::contains("factuurnummer", "2024")?),
+        Filter::compare("OpenstaandSaldo", Op::Gt, 0)?
+            .and(Filter::contains("Factuurnummer", "2024")?),
     )
-    .order_by("factuurdatum", Direction::Desc)?
+    .order_by("Factuurdatum", Direction::Desc)?
     .top(Top::new(50)?);
 
 let first_fifty = client.verkoopfacturen().list(&query).await?;
 ```
 
-Ids and dates are written as OData v4 literals, which is the standard the API documentation points to. `prijsafspraken` needs a filter on `Artikel/Id`: `Filter::eq("Artikel/Id", artikel_id)`.
+Ids are written as `guid'...'` and dates as `datetime'...'`, `contains` becomes `substringof('...',Field) eq true` and `starts_with` becomes `startswith(Field,'...') eq true`, as the SnelStart developer portal describes. `prijsafspraken` needs a filter on `Artikel/Id`: `Filter::eq("Artikel/Id", artikel_id)`.
 
 `list` is one call. `all` returns a stream that fetches page after page while you iterate, and stops fetching when you stop:
 

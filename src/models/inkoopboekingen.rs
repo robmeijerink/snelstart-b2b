@@ -4,7 +4,10 @@ use uuid::Uuid;
 
 use crate::types::{
     BoundedText, BtwBoekingSoort, BtwSoort, Bytes, DateTime, Id, InstanceStatus, Ref,
+    ValidationError,
 };
+
+pub const MAX_ATTACHMENT_SIZE: usize = 5 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Attachment {
@@ -12,6 +15,17 @@ pub struct Attachment {
     pub file_name: Option<String>,
     #[serde(rename = "content", default, skip_serializing_if = "Option::is_none")]
     pub content: Option<Bytes>,
+}
+
+impl Attachment {
+    pub fn validate(&self) -> Result<(), ValidationError> {
+        match &self.content {
+            Some(content) if content.as_slice().len() > MAX_ATTACHMENT_SIZE => Err(
+                ValidationError::new("attachment", "content must be at most 5 MB"),
+            ),
+            _ => Ok(()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

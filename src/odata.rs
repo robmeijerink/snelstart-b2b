@@ -1,10 +1,10 @@
 use std::fmt;
 
-use chrono::NaiveDate;
+use chrono::{NaiveDate, NaiveDateTime};
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
-use crate::types::{Id, ValidationError};
+use crate::types::{DateTime, Id, ValidationError};
 
 pub const MAX_PAGE: u16 = 500;
 
@@ -30,18 +30,34 @@ impl Top {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Field(String);
 
+fn is_identifier(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphabetic())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 impl Field {
     pub fn new(path: &str) -> Result<Self, ValidationError> {
         let ok = !path.is_empty()
-            && path.split('/').all(|seg| {
-                !seg.is_empty() && seg.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-            });
+            && path
+                .split('/')
+                .all(|seg| is_identifier(seg) && seg.starts_with(|c: char| c.is_ascii_uppercase()));
         if ok {
             Ok(Self(path.to_owned()))
         } else {
             Err(ValidationError::new(
                 "field",
-                "use letters, digits and _ separated by /",
+                "use UpperCamelCase names of letters, digits and _ separated by /",
+            ))
+        }
+    }
+
+    fn variable(name: &str) -> Result<Self, ValidationError> {
+        if is_identifier(name) {
+            Ok(Self(name.to_owned()))
+        } else {
+            Err(ValidationError::new(
+                "lambda variable",
+                "use letters, digits and _",
             ))
         }
     }
@@ -60,6 +76,7 @@ pub enum Literal {
     Number(Decimal),
     Guid(Uuid),
     Date(NaiveDate),
+    DateTime(DateTime),
     Null,
 }
 
@@ -69,8 +86,9 @@ impl fmt::Display for Literal {
             Literal::Text(s) => write!(f, "'{}'", s.replace('\'', "''")),
             Literal::Bool(b) => write!(f, "{b}"),
             Literal::Number(n) => write!(f, "{n}"),
-            Literal::Guid(id) => write!(f, "{id}"),
-            Literal::Date(date) => write!(f, "{date}"),
+            Literal::Guid(id) => write!(f, "guid'{id}'"),
+            Literal::Date(date) => write!(f, "datetime'{}'", DateTime::from(*date)),
+            Literal::DateTime(value) => write!(f, "datetime'{value}'"),
             Literal::Null => f.write_str("null"),
         }
     }
@@ -115,6 +133,18 @@ impl<T> From<Id<T>> for Literal {
 impl From<NaiveDate> for Literal {
     fn from(v: NaiveDate) -> Self {
         Literal::Date(v)
+    }
+}
+
+impl From<DateTime> for Literal {
+    fn from(v: DateTime) -> Self {
+        Literal::DateTime(v)
+    }
+}
+
+impl From<NaiveDateTime> for Literal {
+    fn from(v: NaiveDateTime) -> Self {
+        Literal::DateTime(v.into())
     }
 }
 
@@ -190,7 +220,7 @@ impl Filter {
     ) -> Result<Self, ValidationError> {
         Ok(Filter::Any {
             collection: Field::new(collection)?,
-            variable: Field::new(variable)?,
+            variable: Field::variable(variable)?,
             value: value.into(),
         })
     }
@@ -243,10 +273,18 @@ impl fmt::Display for Filter {
         match self {
             Filter::Compare(field, op, value) => write!(f, "{field} {} {value}", op.as_str()),
             Filter::Contains(field, s) => {
-                write!(f, "contains({field},{})", Literal::Text(s.clone()))
+                write!(
+                    f,
+                    "substringof({},{field}) eq true",
+                    Literal::Text(s.clone())
+                )
             }
             Filter::StartsWith(field, s) => {
-                write!(f, "startswith({field},{})", Literal::Text(s.clone()))
+                write!(
+                    f,
+                    "startswith({field},{}) eq true",
+                    Literal::Text(s.clone())
+                )
             }
             Filter::Any {
                 collection,
@@ -255,8 +293,7 @@ impl fmt::Display for Filter {
             } => write!(f, "{collection}/any({variable}:{variable} eq {value})"),
             Filter::And(parts) => join(f, parts, "and"),
             Filter::Or(parts) => join(f, parts, "or"),
-            Filter::Not(inner) if inner.is_compound() => write!(f, "not ({inner})"),
-            Filter::Not(inner) => write!(f, "not {inner}"),
+            Filter::Not(inner) => write!(f, "not ({inner})"),
         }
     }
 }
@@ -357,52 +394,71 @@ mod tests {
     #[test]
     fn field_paths_are_validated() {
         assert!(Field::new("Artikel/Id").is_ok());
-        for bad in ["", "/a", "a/", "a b", "a'b", "a eq 1"] {
+        assert!(Field::new("VestigingsAdres/Land/Id").is_ok());
+        for bad in [
+            "",
+            "/A",
+            "A/",
+            "A b",
+            "A'b",
+            "A eq 1",
+            "naam",
+            "Artikel/id",
+            "_Naam",
+            "1Naam",
+        ] {
             assert!(Field::new(bad).is_err(), "{bad}");
         }
     }
 
     #[test]
     fn strings_are_escaped() {
-        let f = Filter::eq("naam", "O'Brien").unwrap();
-        assert_eq!(f.to_string(), "naam eq 'O''Brien'");
+        let f = Filter::eq("Naam", "O'Brien").unwrap();
+        assert_eq!(f.to_string(), "Naam eq 'O''Brien'");
     }
 
     #[test]
     fn literals_render_bare_where_the_api_expects_it() {
         assert_eq!(
-            Filter::eq("nonactief", false).unwrap().to_string(),
-            "nonactief eq false"
+            Filter::eq("Nonactief", false).unwrap().to_string(),
+            "Nonactief eq false"
         );
         assert_eq!(
-            Filter::compare("openstaandSaldo", Op::Gt, 0)
+            Filter::compare("OpenstaandSaldo", Op::Gt, 0)
                 .unwrap()
                 .to_string(),
-            "openstaandSaldo gt 0"
+            "OpenstaandSaldo gt 0"
         );
         assert_eq!(
-            Filter::compare("verkoopprijs", Op::Le, dec("12.50"))
+            Filter::compare("Verkoopprijs", Op::Le, dec("12.50"))
                 .unwrap()
                 .to_string(),
-            "verkoopprijs le 12.50"
+            "Verkoopprijs le 12.50"
         );
         assert_eq!(
-            Filter::eq("memo", Literal::Null).unwrap().to_string(),
-            "memo eq null"
+            Filter::eq("Memo", Literal::Null).unwrap().to_string(),
+            "Memo eq null"
         );
     }
 
     #[test]
-    fn guids_and_dates_are_bare_literals() {
+    fn guids_and_dates_are_typed_literals() {
         let id: Id<()> = Id::parse("3f2504e0-4f89-41d3-9a0c-0305e82c3301").unwrap();
         assert_eq!(
             Filter::eq("Artikel/Id", id).unwrap().to_string(),
-            "Artikel/Id eq 3f2504e0-4f89-41d3-9a0c-0305e82c3301"
+            "Artikel/Id eq guid'3f2504e0-4f89-41d3-9a0c-0305e82c3301'"
         );
         let date = NaiveDate::from_ymd_opt(2024, 3, 5).unwrap();
         assert_eq!(
-            Filter::compare("datum", Op::Ge, date).unwrap().to_string(),
-            "datum ge 2024-03-05"
+            Filter::compare("Datum", Op::Ge, date).unwrap().to_string(),
+            "Datum ge datetime'2024-03-05T00:00:00'"
+        );
+        let moment: DateTime = "2026-07-16T23:59:59.999".parse().unwrap();
+        assert_eq!(
+            Filter::compare("ModifiedOn", Op::Gt, moment)
+                .unwrap()
+                .to_string(),
+            "ModifiedOn gt datetime'2026-07-16T23:59:59.999'"
         );
     }
 
@@ -410,63 +466,80 @@ mod tests {
     fn collection_filter_matches_the_documented_form() {
         let f = Filter::any_eq("Relatiesoort", "r", "Klant").unwrap();
         assert_eq!(f.to_string(), "Relatiesoort/any(r:r eq 'Klant')");
+        assert!(Filter::any_eq("relatiesoort", "r", "Klant").is_err());
+        assert!(Filter::any_eq("Relatiesoort", "r b", "Klant").is_err());
     }
 
     #[test]
     fn compound_filters_are_parenthesized() {
-        let a = Filter::eq("a", 1).unwrap();
-        let b = Filter::eq("b", 2).unwrap();
-        let c = Filter::eq("c", 3).unwrap();
+        let a = Filter::eq("A", 1).unwrap();
+        let b = Filter::eq("B", 2).unwrap();
+        let c = Filter::eq("C", 3).unwrap();
         assert_eq!(
             a.clone().and(b.clone()).and(c.clone()).to_string(),
-            "a eq 1 and b eq 2 and c eq 3"
+            "A eq 1 and B eq 2 and C eq 3"
         );
         assert_eq!(
             a.clone().and(b.clone().or(c.clone())).to_string(),
-            "a eq 1 and (b eq 2 or c eq 3)"
+            "A eq 1 and (B eq 2 or C eq 3)"
         );
         assert_eq!(
             a.clone().and(b).negate().to_string(),
-            "not (a eq 1 and b eq 2)"
+            "not (A eq 1 and B eq 2)"
         );
-        assert_eq!(c.negate().to_string(), "not c eq 3");
+        assert_eq!(c.negate().to_string(), "not (C eq 3)");
     }
 
     #[test]
     fn string_functions() {
         assert_eq!(
-            Filter::contains("naam", "jan").unwrap().to_string(),
-            "contains(naam,'jan')"
+            Filter::contains("Naam", "O'Brien").unwrap().to_string(),
+            "substringof('O''Brien',Naam) eq true"
         );
         assert_eq!(
-            Filter::starts_with("naam", "J").unwrap().to_string(),
-            "startswith(naam,'J')"
+            Filter::starts_with("Naam", "J").unwrap().to_string(),
+            "startswith(Naam,'J') eq true"
+        );
+        assert_eq!(
+            Filter::contains("Naam", "jan")
+                .unwrap()
+                .and(Filter::eq("Nonactief", false).unwrap())
+                .to_string(),
+            "substringof('jan',Naam) eq true and Nonactief eq false"
+        );
+        assert_eq!(
+            Filter::starts_with("Naam", "J")
+                .unwrap()
+                .negate()
+                .to_string(),
+            "not (startswith(Naam,'J') eq true)"
         );
     }
 
     #[test]
     fn query_pairs_are_ordered_and_complete() {
         let q = Query::new()
-            .filter(Filter::eq("a", 1).unwrap())
-            .order_by("naam", Direction::Desc)
+            .filter(Filter::eq("A", 1).unwrap())
+            .order_by("Naam", Direction::Desc)
             .unwrap()
             .top(Top::new(10).unwrap())
             .skip(20);
         assert_eq!(
             q.pairs(),
             vec![
-                ("$filter", "a eq 1".to_owned()),
-                ("$orderby", "naam desc".to_owned()),
+                ("$filter", "A eq 1".to_owned()),
+                ("$orderby", "Naam desc".to_owned()),
                 ("$top", "10".to_owned()),
                 ("$skip", "20".to_owned()),
             ]
         );
         assert!(Query::new().pairs().is_empty());
+        assert!(Query::new().order_by("naam", Direction::Asc).is_err());
     }
 
     #[test]
     fn page_overrides_window_and_keeps_filter() {
-        let q = Query::new().filter(Filter::eq("a", 1).unwrap()).skip(5);
+        let q = Query::new().filter(Filter::eq("A", 1).unwrap()).skip(5);
         assert_eq!(q.start(), 5);
         let p = q.page(505, Top::MAX);
         assert_eq!(p.skip, Some(505));

@@ -79,7 +79,7 @@ async fn the_filter_and_the_start_offset_are_kept() {
     mount_token(&server, "tok").await;
     Mock::given(method("GET"))
         .and(path("/v2/relaties"))
-        .and(query_param("$filter", "nonactief eq false"))
+        .and(query_param("$filter", "Nonactief eq false"))
         .and(query_param("$skip", "40"))
         .and(query_param("$top", "500"))
         .respond_with(ResponseTemplate::new(200).set_body_json(rows(40, 3)))
@@ -88,7 +88,7 @@ async fn the_filter_and_the_start_offset_are_kept() {
         .await;
 
     let query = Query::new()
-        .filter(Filter::eq("nonactief", false).unwrap())
+        .filter(Filter::eq("Nonactief", false).unwrap())
         .skip(40);
     let all: Vec<_> = client.relaties().all(query).try_collect().await.unwrap();
     assert_eq!(all.len(), 3);
