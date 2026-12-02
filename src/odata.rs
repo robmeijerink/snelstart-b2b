@@ -1,6 +1,6 @@
 use std::fmt;
 
-use chrono::{NaiveDate, NaiveDateTime};
+use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
@@ -80,6 +80,16 @@ pub enum Literal {
     Null,
 }
 
+fn write_datetime(f: &mut fmt::Formatter<'_>, value: NaiveDateTime) -> fmt::Result {
+    write!(f, "datetime'{}", value.format("%Y-%m-%dT%H:%M:%S"))?;
+    let ticks = value.and_utc().timestamp_subsec_nanos() % 1_000_000_000 / 100;
+    if ticks > 0 {
+        let digits = format!("{ticks:07}");
+        write!(f, ".{}", digits.trim_end_matches('0'))?;
+    }
+    f.write_str("'")
+}
+
 impl fmt::Display for Literal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -87,8 +97,8 @@ impl fmt::Display for Literal {
             Literal::Bool(b) => write!(f, "{b}"),
             Literal::Number(n) => write!(f, "{n}"),
             Literal::Guid(id) => write!(f, "guid'{id}'"),
-            Literal::Date(date) => write!(f, "datetime'{}'", DateTime::from(*date)),
-            Literal::DateTime(value) => write!(f, "datetime'{value}'"),
+            Literal::Date(date) => write_datetime(f, date.and_time(NaiveTime::MIN)),
+            Literal::DateTime(value) => write_datetime(f, value.value()),
             Literal::Null => f.write_str("null"),
         }
     }
@@ -459,6 +469,14 @@ mod tests {
                 .unwrap()
                 .to_string(),
             "ModifiedOn gt datetime'2026-07-16T23:59:59.999'"
+        );
+        let precise = NaiveDate::from_ymd_opt(2026, 7, 16)
+            .unwrap()
+            .and_hms_nano_opt(8, 5, 9, 123_456_789)
+            .unwrap();
+        assert_eq!(
+            Literal::from(precise).to_string(),
+            "datetime'2026-07-16T08:05:09.1234567'"
         );
     }
 

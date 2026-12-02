@@ -14,7 +14,7 @@ async fn main() -> snelstart_b2b::Result<()> {
     dotenvy::dotenv().ok();
     let client = Client::from_env()?;
     let recent = Query::new()
-        .order_by("datum", Direction::Desc)?
+        .order_by("Datum", Direction::Desc)?
         .top(Top::new(10)?);
 
     for journal in client.dagboeken().list(&Query::new()).await? {
